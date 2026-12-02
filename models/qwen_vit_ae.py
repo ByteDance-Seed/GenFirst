@@ -42,9 +42,7 @@ from typing import NamedTuple
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from dictdot import dictdot
-
-from .autoencoder import DiagonalGaussianDistribution
+from .autoencoder import DiagonalGaussianDistribution, dictdot
 
 
 DEFAULT_QWEN3VL = "Qwen/Qwen3-VL-2B-Instruct"

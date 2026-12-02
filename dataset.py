@@ -38,14 +38,16 @@ class CustomINH5Dataset(Dataset):
         self.data_dir = data_dir
         self.h5_path = os.path.join(self.data_dir, "images.h5")
         self.h5_json_path = os.path.join(self.data_dir, "images_h5.json")
-        self.h5f = h5py.File(self.h5_path, 'r')
+        self._h5f = None
+        self._pid = None
 
         with open(self.h5_json_path, 'r') as f:
             self.h5_json = json.load(f)
         self.filelist = {fname for fname in self.h5_json}
         self.filelist = sorted(fname for fname in self.filelist if self._file_ext(fname) in supported_ext)
 
-        labels = load_h5_file(self.h5f, "dataset.json")["labels"]
+        with h5py.File(self.h5_path, 'r') as hf:
+            labels = load_h5_file(hf, "dataset.json")["labels"]
         labels = dict(labels)
         labels = [labels[fname.replace('\\', '/')] for fname in self.filelist]
         labels = np.array(labels)
@@ -57,15 +59,26 @@ class CustomINH5Dataset(Dataset):
     def _file_ext(self, fname):
         return os.path.splitext(fname)[1].lower()
 
+    def _get_h5f(self):
+        pid = os.getpid()
+        if self._h5f is None or self._pid != pid:
+            self._h5f = h5py.File(self.h5_path, 'r')
+            self._pid = pid
+        return self._h5f
+
     def __del__(self):
-        self.h5f.close()
+        if getattr(self, "_h5f", None) is not None:
+            try:
+                self._h5f.close()
+            except Exception:
+                pass
 
     def __getitem__(self, index):
         """
         Images should be '.png'
         """
         image_fname = self.filelist[index]
-        image = load_h5_file(self.h5f, image_fname)
+        image = load_h5_file(self._get_h5f(), image_fname)
         return torch.from_numpy(image), torch.tensor(self.labels[index])
 
 

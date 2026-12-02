@@ -153,6 +153,16 @@ Upstream: https://github.com/openai/CLIP, reached here through REPA
     models/clip_vit.py
     Prior_only/models/clip_vit.py
 
+LlamaGen / gpt-fast -- MIT and BSD-3-Clause
+Copyright (c) 2024 FoundationVision (LlamaGen, https://github.com/FoundationVision/LlamaGen, MIT)
+Copyright (c) Meta Platforms, Inc. and affiliates (gpt-fast, https://github.com/pytorch-labs/gpt-fast, BSD-3-Clause)
+
+    EAR/models/ear.py
+
+The causal Transformer block layout, 2D rotary position embeddings and KV-cache
+in EAR/models/ear.py follow LlamaGen and gpt-fast; the continuous latent token
+bridge and GMM density head are original MIT code for this project.
+
 Evaluation code follows torch-fidelity, MAR and latent-diffusion; see the
 Acknowledgements section of README.md for the references.
 

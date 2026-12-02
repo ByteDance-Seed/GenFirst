@@ -58,6 +58,19 @@ def get_ckpt_path(name, root, check=False):
     assert name in URL_MAP
     path = os.path.join(root, CKPT_MAP[name])
     if not os.path.exists(path) or (check and not md5_hash(path) == MD5_MAP[name]):
+        # Prefer the identical bundled weights from the `lpips` Python package if installed,
+        # avoiding unnecessary network downloads on offline/firewalled clusters.
+        if name == "vgg_lpips":
+            try:
+                import lpips as _lpips_pkg
+                import shutil
+                bundled = os.path.join(os.path.dirname(_lpips_pkg.__file__), "weights", "v0.1", "vgg.pth")
+                if os.path.isfile(bundled) and md5_hash(bundled) == MD5_MAP[name]:
+                    os.makedirs(os.path.split(path)[0], exist_ok=True)
+                    shutil.copyfile(bundled, path)
+                    return path
+            except Exception:
+                pass
         print("Downloading {} model from {} to {}".format(name, URL_MAP[name], path))
         download(URL_MAP[name], path)
         md5 = md5_hash(path)

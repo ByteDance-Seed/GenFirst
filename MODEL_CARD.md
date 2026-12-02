@@ -9,6 +9,7 @@ tags:
   - variational-autoencoder
   - text-to-image
   - class-conditional-image-generation
+  - autoregressive
   - sit
   - mmdit
 ---
@@ -34,8 +35,9 @@ shape the latent geometry, phase 2 drops both weights tenfold so the decoder
 recovers detail. The result is a latent space that a diffusion prior fits well
 while remaining a good autoencoder.
 
-This release covers the **EiT** (diffusion-prior) instantiation. The
-autoregressive **EAR** instantiation from the paper is not released.
+This release covers both instantiations from the paper: **EiT** (diffusion
+prior: `SiT` / `MMDiT`) and **EAR** (continuous autoregressive Transformer +
+GMM prior: `EAR-L`).
 
 Two kinds of artifact are published, and they are used together:
 
@@ -49,8 +51,8 @@ Two kinds of artifact are published, and they are used together:
 | | |
 |---|---|
 | Developed by | Guangting Zheng, Yiyuan Zhang, Tao Yang, Yunpeng Chen, Rui Zhu, Jiajun Deng, Yanyong Zhang |
-| Model type | Latent diffusion (flow matching / stochastic interpolant) with a jointly trained VAE |
-| Prior architecture | SiT-XL and MMDiT-XL: 28 blocks, width 1152, 16 attention heads (~675M parameters) |
+| Model type | Latent diffusion (`EiT`) and continuous autoregressive GMM (`EAR`) with a jointly trained VAE |
+| Prior architecture | `SiT-XL` / `MMDiT-XL` (28 blocks, width 1152, 16 heads, ~675M params); `EAR-L` (24 blocks, width 1024, 16 heads, 64-component GMM head, ~312M params) |
 | Text encoder (text-to-image) | CLIP-L, frozen, not modified by us |
 | Precision | Weights released in fp32; sampling tested in bf16 |
 | Framework | PyTorch |
@@ -67,6 +69,7 @@ no text input. Epoch counts are prior-only training epochs.
 | EiT, 80 epochs | 256x256 | `f16d32` | 2.79 | 175.4 | 1.38 | 271.3 | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-80ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
 | EiT, 480 epochs | 256x256 | `f16d32` | 1.60 | 216.8 | 0.988 | 270.7 | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-480ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
 | EiT, 800 epochs | 256x256 | `f16d32` | **1.45** | 226.7 | **0.969** | 283.4 | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-800ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
+| EAR, 500 + 140 E2E epochs (`EAR-L`) | 256x256 | `f16d16` (embedded) | 6.10 | 138.4 | 2.10 | 246.7 | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/ear-imagenet256-640ep.pt) · [VAE](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-ear-f16d16) |
 | EiT, 80 epochs | 512x512 | `f16d32` | – | – | 1.63 | 278.9 | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet512/eit-imagenet512-80ep.pt) |
 | EiT, 400 epochs | 512x512 | `f16d32` | – | – | **1.23** | 286.1 | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet512/eit-imagenet512-400ep.pt) |
 
@@ -109,6 +112,7 @@ VAE is used at.
 | VAE | Downsample / channels | Initialized from | rFID | PSNR | SSIM | LPIPS | Download |
 |---|---|---|---|---|---|---|---|
 | `f8d4` | 8x, 4ch | SD-VAE (`stabilityai/sd-vae-ft-ema`) | **0.57** | 25.13 | 0.71 | 0.14 | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-f8d4) |
+| `f16d16` (`e2e-ear-f16d16`, @256) | 16x, 16ch | from scratch (joint with `EAR-L`) | 1.26 | 21.93 | 0.58 | 0.17 | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-ear-f16d16) |
 | `f16d32` (decoder-ft, @256) | 16x, 32ch | VA-VAE (LightningDiT) | 0.36 | 25.82 | 0.74 | 0.12 | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-f16d32) |
 | `f16d32` (no dec-ft, @512) | 16x, 32ch | VA-VAE (LightningDiT) | – | – | – | – | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-f16d32-nodecft) |
 | `f8d16` variant A | 8x, 16ch | FLUX.1 VAE | 0.23 | 29.43 | 0.85 | 0.07 | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-flux-vae-sit-imagenet-s2) |
@@ -167,6 +171,17 @@ python generate.py \
 ```
 
 `--model` must match the VAE: `SiT-XL/2` for `f8d4`, `SiT-XL/1` for `f16d32`.
+For the continuous autoregressive `GenFirst-EAR` checkpoint (which embeds both
+`EAR-L` and its `f16d16` VAE in a single `.pt` file):
+
+```bash
+python EAR/generate.py \
+    --ckpt /path/to/ear-imagenet256-640ep.pt \
+    --num-fid-samples 64 --per-proc-batch-size 64 \
+    --label-sampling random --cfg-scale 1.5 \
+    --sample-dir samples/ear_preview
+```
+
 Text-to-image sampling, the guidance settings that reproduce the numbers above,
 and the full evaluation harness are documented in the repository under `docs/`.
 
@@ -252,11 +267,12 @@ responsible for adding those controls.
 non-commercial research use only, with attribution.** This is stricter than the
 MIT licence on the code and is the binding constraint on these artifacts.
 
-The code in the GitHub repository is MIT, but the repository as a whole is not
-usable commercially as it stands: the data preprocessing derives from
-[NVIDIA EDM2](https://github.com/NVlabs/edm2) under CC BY-NC-SA 4.0, and
-several vendored encoders and samplers trace back to Meta projects under
-CC BY-NC 4.0. The repository's `NOTICE` lists this component by component.
+The code in the GitHub repository (including `EAR/`) is MIT, but the repository
+as a whole is not usable commercially as it stands: the data preprocessing
+derives from [NVIDIA EDM2](https://github.com/NVlabs/edm2) under
+CC BY-NC-SA 4.0, and several vendored encoders and samplers trace back to Meta
+projects under CC BY-NC 4.0. The repository's `NOTICE` lists this component by
+component.
 
 These weights are also derivative of upstream models, each carrying its own
 terms that continue to apply and that you should verify for your use:

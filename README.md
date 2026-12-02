@@ -40,10 +40,10 @@ This repo contains:
 understanding latent space, with an ImageNet linear probe to evaluate it ([docs/UND.md](docs/UND.md))
 - 🔗 Unified text-image modeling: one block-causal MMDiT over image *and* text
 latents, generating in both directions ([docs/JOINT.md](docs/JOINT.md))
+- 🔁 Continuous autoregressive modeling (**GenFirst-EAR**): end-to-end `f16d16` VAE + causal `EAR-L` GMM prior trainer ([EAR/train_e2e_ear.py](EAR/train_e2e_ear.py)) and importance-resampling CFG sampler ([EAR/generate.py](EAR/generate.py), [docs/EAR.md](docs/EAR.md))
 - 💥 Evaluation: 50k-sample FID/IS, plus GenEval and DPG-Bench ([eval_bench/](eval_bench))
 
-Note this repository is the **EiT** (SiT / diffusion prior) instantiation in the paper's tables. The autoregressive **EAR**
-instantiation is not included here.
+Both generative prior families from the paper are included here: **EiT** (SiT / MMDiT diffusion priors) and **EAR** (continuous autoregressive Transformer + GMM prior; see [docs/EAR.md](docs/EAR.md)).
 
 ## Preparation
 
@@ -106,13 +106,14 @@ sampling settings from [Evaluation](#evaluation) below. ImageNet 512x512 is
 reported with guidance only.
 
 
-| Model                      | Resolution | gFID     | IS    | gFID (cfg) | IS (cfg) | Download |
-| -------------------------- | ---------- | -------- | ----- | ---------- | -------- | -------- |
-| EiT, 80 prior-only epochs  | 256x256    | 2.79     | 175.4 | 1.38       | 271.3    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-80ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
-| EiT, 480 prior-only epochs | 256x256    | 1.60     | 216.8 | 0.988      | 270.7    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-480ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
-| EiT, 800 prior-only epochs | 256x256    | **1.45** | 226.7 | **0.969**  | 283.4    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-800ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
-| EiT, 80 prior-only epochs  | 512x512    | –        | –     | 1.63       | 278.9    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet512/eit-imagenet512-80ep.pt) |
-| EiT, 400 prior-only epochs | 512x512    | –        | –     | **1.23**   | 286.1    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet512/eit-imagenet512-400ep.pt) |
+| Model                                | Resolution | gFID     | IS    | gFID (cfg) | IS (cfg) | Download |
+| ------------------------------------ | ---------- | -------- | ----- | ---------- | -------- | -------- |
+| EiT, 80 prior-only epochs            | 256x256    | 2.79     | 175.4 | 1.38       | 271.3    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-80ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
+| EiT, 480 prior-only epochs           | 256x256    | 1.60     | 216.8 | 0.988      | 270.7    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-480ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
+| EiT, 800 prior-only epochs           | 256x256    | **1.45** | 226.7 | **0.969**  | 283.4    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-800ep.pt) · [weak-20ep](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/eit-imagenet256-weak-20ep.pt) |
+| EAR, 500 + 140 E2E epochs (`EAR-L`)  | 256x256    | 6.10     | 138.4 | 2.10       | 246.7    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet256/ear-imagenet256-640ep.pt) · [VAE](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-ear-f16d16) |
+| EiT, 80 prior-only epochs            | 512x512    | –        | –     | 1.63       | 278.9    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet512/eit-imagenet512-80ep.pt) |
+| EiT, 400 prior-only epochs           | 512x512    | –        | –     | **1.23**   | 286.1    | [checkpoint](https://huggingface.co/ByteDance-Seed/GenFirst/blob/main/class-conditional/imagenet512/eit-imagenet512-400ep.pt) |
 
 
 
@@ -161,6 +162,7 @@ Paired with `vae/e2e-joint-gan-l2-330k/`.
 | VAE                                       | Pairs with                | End-to-end stage trained on                                 | rFID      | PSNR      | SSIM     | LPIPS     | Download |
 | ----------------------------------------- | ------------------------- | ----------------------------------------------------------- | --------- | --------- | -------- | --------- | -------- |
 | `f8d4`, SD-VAE init                       | `SiT-XL/2` @256           | ImageNet, `SiT-XL/2`                                        | **0.57**  | 25.13     | 0.71     | 0.14      | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-f8d4) |
+| `f16d16`, from scratch (`e2e-ear-f16d16`) | `EAR-L` @256              | ImageNet, `EAR-L`                                           | 1.26      | 21.93     | 0.58     | 0.17      | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-ear-f16d16) |
 | `f16d32`, VA-VAE init (decoder-ft)        | `SiT-XL/1` @256           | ImageNet, `SiT-XL/1`                                        | 0.36      | 25.82     | 0.74     | 0.12      | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-f16d32) |
 | `f16d32`, VA-VAE init (no dec-ft, @512)   | `SiT-XL/1` @512           | ImageNet, `SiT-XL/1`                                        | –         | –         | –        | –         | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-f16d32-nodecft) |
 | `f8d16`, FLUX.1 init, variant A           | `MMDiT-XL/2` T2I          | ImageNet, `SiT-XL/2`                                        | 0.23      | 29.43     | 0.85     | 0.07      | [Hugging Face](https://huggingface.co/ByteDance-Seed/GenFirst/tree/main/vae/e2e-flux-vae-sit-imagenet-s2) |
@@ -470,6 +472,16 @@ full command sequence, data preparation and evaluation.
 - **Text-to-image** — See [docs/T2I.md](docs/T2I.md) and [docs/T2I_EVAL.md](docs/T2I_EVAL.md).
 - **Understanding on the latent** — toward a shared latent space for both generation and understanding. See [docs/UND.md](docs/UND.md).
 - **Unified text-image modeling** — unified text-image modeling via a end-to-end diffusion. See [docs/JOINT.md](docs/JOINT.md).
+- **Continuous autoregressive modeling (`GenFirst-EAR`)** — end-to-end `f16d16` VAE + `EAR-L` GMM prior trained from scratch on ImageNet 256x256 without a separate prior-only stage:
+  ```bash
+  # End-to-end training (Phase 1: 0->500 ep at λ=1.0; Phase 2: 500->640 ep at λ=0.25)
+  DATA_PATH=${IMAGENET_PATH} bash EAR/scripts/train_ear_e2e.sh
+  PHASE=2 DATA_PATH=${IMAGENET_PATH} bash EAR/scripts/train_ear_e2e.sh
+
+  # 50k FID/IS evaluation (resampling CFG=1.5 -> gFID 2.10; unguided CFG=0.0 -> gFID 6.10)
+  CKPT=/path/to/ear-imagenet256-640ep.pt bash EAR/scripts/eval_ear.sh
+  ```
+  See [docs/EAR.md](docs/EAR.md) for quick visualization sampling, hyperparameters, and reconstruction evaluation.
 
 
 
@@ -481,6 +493,7 @@ full command sequence, data preparation and evaluation.
 | [docs/DATA.md](docs/DATA.md)         | dataset preparation, VAE initializations, disk budget |
 | [docs/DECODER.md](docs/DECODER.md)   | the optional decoder finetune                         |
 | [docs/EVAL.md](docs/EVAL.md)         | FID/IS, guidance settings, VAE reconstruction metrics |
+| [docs/EAR.md](docs/EAR.md)           | continuous autoregressive EAR training and sampling   |
 | [docs/T2I.md](docs/T2I.md)           | text-to-image data and training                       |
 | [docs/T2I_EVAL.md](docs/T2I_EVAL.md) | GenEval / DPG-Bench setup and commands                |
 | [docs/UND.md](docs/UND.md)           | understanding objective, linear probe, Qwen3-VL tower |

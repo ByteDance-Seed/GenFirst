@@ -37,7 +37,9 @@ from PIL import Image
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from dataset import ImageFolderDataset
+from concurrent.futures import ThreadPoolExecutor
+
+from dataset import CustomINH5Dataset, ImageFolderDataset
 from models.autoencoder import vae_models
 from models.qwen_vit_ae import DEFAULT_QWEN3VL
 
@@ -118,14 +120,18 @@ def main():
     psnr = PeakSignalNoiseRatio(data_range=1.0).to(device)
     ssim = StructuralSimilarityIndexMeasure(data_range=1.0).to(device)
 
-    dataset = ImageFolderDataset(args.data_dir, resolution=args.resolution)
+    if os.path.isfile(os.path.join(args.data_dir, "images.h5")):
+        dataset = CustomINH5Dataset(args.data_dir)
+    else:
+        dataset = ImageFolderDataset(args.data_dir, resolution=args.resolution)
+    num_workers = args.num_workers
     n = min(args.num_images, len(dataset))
     if n < args.num_images:
         print(f"!!! only {n} images under {args.data_dir}, asked for {args.num_images}")
     loader = DataLoader(
         torch.utils.data.Subset(dataset, range(n)),
         batch_size=args.batch_size, shuffle=False,
-        num_workers=args.num_workers, drop_last=False,
+        num_workers=num_workers, drop_last=False,
         )
 
     real_dir = os.path.join(args.out_dir, "real")
@@ -135,6 +141,7 @@ def main():
 
     lpips_total, seen = 0.0, 0
     idx = 0
+    save_pool = ThreadPoolExecutor(max_workers=16)
     for images, _ in tqdm(loader, desc="reconstructing"):
         # uint8 CHW -> [-1, 1], which is what the VAE was trained on.
         x01 = images.to(device).float() / 255.0
@@ -156,10 +163,14 @@ def main():
 
         real_np = (x01 * 255).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
         recon_np = (recon01 * 255).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
+        futs = []
         for r, c in zip(real_np, recon_np):
-            Image.fromarray(r).save(os.path.join(real_dir, f"{idx:06d}.png"))
-            Image.fromarray(c).save(os.path.join(recon_dir, f"{idx:06d}.png"))
+            futs.append(save_pool.submit(Image.fromarray(r).save, os.path.join(real_dir, f"{idx:06d}.png"), compress_level=1))
+            futs.append(save_pool.submit(Image.fromarray(c).save, os.path.join(recon_dir, f"{idx:06d}.png"), compress_level=1))
             idx += 1
+        for fut in futs:
+            fut.result()
+    save_pool.shutdown(wait=True)
 
     print(f"\n==> {seen} images; scoring rFID between {recon_dir} and {real_dir}")
     metrics = torch_fidelity.calculate_metrics(

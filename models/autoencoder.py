@@ -10,7 +10,14 @@ Ref:
 
 import os
 
-from dictdot import dictdot
+try:
+    from dictdot import dictdot
+except ImportError:
+    class dictdot(dict):
+        __getattr__ = dict.get
+        __setattr__ = dict.__setitem__
+        __delattr__ = dict.__delitem__
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -485,11 +492,24 @@ class DiagonalGaussianDistribution(object):
 
 
 class AutoencoderKL(nn.Module):
-    def __init__(self, embed_dim, ch_mult, use_variational=True):
+    def __init__(
+        self,
+        embed_dim,
+        ch_mult,
+        use_variational=True,
+        fixed_std=1.0,
+        decoder_attn_resolutions=(16,),
+    ):
         super().__init__()
         self.encoder = Encoder(ch_mult=ch_mult, z_channels=embed_dim)
-        self.decoder = Decoder(ch_mult=ch_mult, z_channels=embed_dim)
+        self.decoder = Decoder(
+            ch_mult=ch_mult,
+            z_channels=embed_dim,
+            attn_resolutions=decoder_attn_resolutions,
+        )
         self.use_variational = use_variational
+        self.embed_dim = embed_dim
+        self.fixed_logvar = float(np.log(fixed_std ** 2))
         mult = 2 if self.use_variational else 1
         self.quant_conv = torch.nn.Conv2d(2 * embed_dim, mult * embed_dim, 1)
         self.post_quant_conv = torch.nn.Conv2d(embed_dim, embed_dim, 1)
@@ -498,7 +518,9 @@ class AutoencoderKL(nn.Module):
         h = self.encoder(x)
         moments = self.quant_conv(h)
         if not self.use_variational:
-            moments = torch.cat((moments, torch.ones_like(moments)), 1)
+            moments = torch.cat(
+                (moments, torch.full_like(moments, self.fixed_logvar)), 1
+            )
         posterior = DiagonalGaussianDistribution(moments)
         return posterior
 
@@ -694,6 +716,12 @@ def VAE_F8D4(**kwargs):
     return AutoencoderKL(embed_dim=4, ch_mult=[1, 2, 4, 4], use_variational=True, **kwargs)
 
 
+def VAE_F16D16(**kwargs):
+    # [B, 16, 16, 16] (used in end-to-end EAR on ImageNet-256)
+    kwargs.setdefault("decoder_attn_resolutions", ())
+    return AutoencoderKL(embed_dim=16, ch_mult=[1, 1, 2, 2, 4], use_variational=True, **kwargs)
+
+
 def VAE_F16D32(**kwargs):
     # [B, 32, 16, 16] (used in VA-VAE and our model)
     return AutoencoderKL(embed_dim=32, ch_mult=[1, 1, 2, 2, 4], use_variational=True, **kwargs)
@@ -711,6 +739,7 @@ def VAE_FLUX2(pretrained_path=None, **kwargs):
 
 vae_models = {
     "f8d4": VAE_F8D4, # [B, 4, 32, 32]
+    "f16d16": VAE_F16D16, # [B, 16, 16, 16]
     "f16d32": VAE_F16D32, # [B, 32, 16, 16]
     "flux": VAE_FLUX, # [B, 16, 32, 32]
     "flux2": VAE_FLUX2, # [B, 32, 32, 32]

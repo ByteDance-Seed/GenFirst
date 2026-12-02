@@ -289,7 +289,7 @@ class ReconstructionLoss_Single_Stage(ReconstructionLoss_Stage2):
         loss_config = config.losses
         self.quantize_mode = config.model.vq_model.get("quantize_mode", "vq")
         
-        if self.quantize_mode == "vae":
+        if self.quantize_mode in ("vae", "ear", "nf"):
             self.kl_weight = loss_config.get("kl_weight", 1e-6)
             logvar_init = loss_config.get("logvar_init", 0.0)
             self.logvar = nn.Parameter(torch.ones(size=()) * logvar_init, requires_grad=False)
@@ -418,6 +418,44 @@ class ReconstructionLoss_Single_Stage(ReconstructionLoss_Stage2):
                 weighted_gan_loss=(d_weight * discriminator_factor * generator_loss).detach(),
                 discriminator_factor=torch.tensor(discriminator_factor).to(generator_loss.device),
                 d_weight=torch.tensor(d_weight).to(generator_loss.device),
+                gan_loss=generator_loss.detach(),
+            )
+        elif self.quantize_mode in ("ear", "nf"):
+            # End-to-end EAR objective: exact GMM negative log-likelihood from
+            # the causal prior (`prior_loss = lambda_prior * L_GMM`) paired with
+            # posterior-entropy maximization (`-lambda_ent * H(q(z|x))`). Because
+            # EAR's GMM density head provides an exact normalized likelihood, no
+            # auxiliary KL term is needed.
+            reconstruction_loss = reconstruction_loss / torch.exp(self.logvar)
+            prior_loss = extra_result_dict.get(
+                "prior_loss", extra_result_dict.get("nf_loss")
+            )
+            posterior = extra_result_dict["posterior"]
+            if "ent_weight" in extra_result_dict:
+                ent_weight = extra_result_dict["ent_weight"]
+            elif "pz_weight" in extra_result_dict:
+                ent_weight = extra_result_dict["pz_weight"]
+            else:
+                ent_weight = self.kl_weight
+            ent_loss = posterior.entropy()
+            ent_loss = torch.sum(ent_loss) / ent_loss.shape[0]
+            total_loss = (
+                reconstruction_loss
+                + self.perceptual_weight * perceptual_loss
+                + prior_loss
+                - ent_weight * ent_loss
+                + d_weight * discriminator_factor * generator_loss
+            )
+            loss_dict = dict(
+                total_loss=total_loss.clone().detach(),
+                reconstruction_loss=reconstruction_loss.detach(),
+                perceptual_loss=(self.perceptual_weight * perceptual_loss).detach(),
+                ent_loss=(ent_weight * ent_loss).detach(),
+                latent_entropy=ent_loss.detach(),
+                prior_loss=prior_loss.detach(),
+                weighted_gan_loss=(d_weight * discriminator_factor * generator_loss).detach(),
+                discriminator_factor=torch.tensor(discriminator_factor, device=generator_loss.device),
+                d_weight=torch.tensor(d_weight, device=generator_loss.device),
                 gan_loss=generator_loss.detach(),
             )
         else:

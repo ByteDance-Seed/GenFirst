@@ -438,11 +438,21 @@ class _DecodeOutput:
 
 
 class AutoencoderKL(nn.Module):
-    def __init__(self, embed_dim, ch_mult, use_variational=True):
+    def __init__(
+        self,
+        embed_dim,
+        ch_mult,
+        use_variational=True,
+        decoder_attn_resolutions=(16,),
+    ):
         super().__init__()
         self.embed_dim = embed_dim
         self.encoder = Encoder(ch_mult=ch_mult, z_channels=embed_dim)
-        self.decoder = Decoder(ch_mult=ch_mult, z_channels=embed_dim)
+        self.decoder = Decoder(
+            ch_mult=ch_mult,
+            z_channels=embed_dim,
+            attn_resolutions=decoder_attn_resolutions,
+        )
         self.use_variational = use_variational
         mult = 2 if self.use_variational else 1
         self.quant_conv = torch.nn.Conv2d(2 * embed_dim, mult * embed_dim, 1)
@@ -474,6 +484,14 @@ class AutoencoderKL(nn.Module):
 def VAE_F8D4(**kwargs):
     # [B, 4, 32, 32]
     return AutoencoderKL(embed_dim=4, ch_mult=[1, 2, 4, 4], use_variational=True, **kwargs)
+
+
+def VAE_F16D16(**kwargs):
+    # [B, 16, 16, 16] (end-to-end EAR VAE)
+    kwargs.setdefault("decoder_attn_resolutions", ())
+    return AutoencoderKL(
+        embed_dim=16, ch_mult=[1, 1, 2, 2, 4], use_variational=True, **kwargs
+    )
 
 
 def VAE_F16D32(**kwargs):
@@ -647,6 +665,7 @@ def VAE_FLUX2(pretrained_path=None, **kwargs):
 
 vae_models = {
     "f8d4": VAE_F8D4,  # [B, 4, 32, 32]
+    "f16d16": VAE_F16D16,  # [B, 16, 16, 16]
     "f16d32": VAE_F16D32,  # [B, 32, 16, 16]
     "flux": VAE_FLUX,  # [B, 16, 32, 32]
     "flux2": VAE_FLUX2,  # [B, 32, 32, 32]
@@ -656,6 +675,7 @@ vae_models = {
 # Latent spec per VAE arch: (spatial downsample factor, latent channels).
 _vae_arch_specs = {
     "f8d4": {"downsample": 8, "channels": 4},
+    "f16d16": {"downsample": 16, "channels": 16},
     "f16d32": {"downsample": 16, "channels": 32},
     "flux": {"downsample": 8, "channels": 16},
     "flux2": {"downsample": 8, "channels": 32},

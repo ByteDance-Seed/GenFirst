@@ -49,23 +49,28 @@ def score_against_statistics(sample_dir, stats_file, isc=True, verbose=False):
         fid_featuresdict_to_statistics, fid_statistics_to_metric,
     )
     from torch_fidelity.metric_isc import isc_featuresdict_to_metric
-    from torch_fidelity.utils import (
-        create_feature_extractor, extract_featuresdict_from_input_id,
-        resolve_feature_extractor, resolve_feature_layer_for_metric,
-    )
+    from torch_fidelity import utils as tf_utils
+    from torch_fidelity.helpers import get_kwarg
 
     kwargs = dict(DEFAULTS)
     kwargs.update(
         input1=sample_dir, input2=None, cuda=True, verbose=verbose,
-        fid=True, isc=isc, kid=False, prc=False,
+        fid=True, isc=isc, kid=False,
     )
+    if "prc" in DEFAULTS:
+        kwargs["prc"] = False
 
-    extractor_name = resolve_feature_extractor(**kwargs)
-    layer_fid = resolve_feature_layer_for_metric("fid", **kwargs)
-    layer_isc = resolve_feature_layer_for_metric("isc", **kwargs) if isc else None
+    if hasattr(tf_utils, "resolve_feature_extractor"):
+        extractor_name = tf_utils.resolve_feature_extractor(**kwargs)
+        layer_fid = tf_utils.resolve_feature_layer_for_metric("fid", **kwargs)
+        layer_isc = tf_utils.resolve_feature_layer_for_metric("isc", **kwargs) if isc else None
+    else:
+        extractor_name = get_kwarg("feature_extractor", kwargs)
+        layer_fid = get_kwarg("feature_layer_fid", kwargs)
+        layer_isc = get_kwarg("feature_layer_isc", kwargs) if isc else None
     layers = [layer_fid] + ([layer_isc] if isc else [])
-    extractor = create_feature_extractor(extractor_name, layers, **kwargs)
-    featuresdict = extract_featuresdict_from_input_id(1, extractor, **kwargs)
+    extractor = tf_utils.create_feature_extractor(extractor_name, layers, **kwargs)
+    featuresdict = tf_utils.extract_featuresdict_from_input_id(1, extractor, **kwargs)
 
     ref = np.load(stats_file)
     generated = fid_featuresdict_to_statistics(featuresdict, layer_fid)
